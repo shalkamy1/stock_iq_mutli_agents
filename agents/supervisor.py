@@ -1,0 +1,112 @@
+import logging
+import asyncio
+import google.generativeai as genai
+from models.state import AgentState
+from config import GEMINI_API_KEY
+from tools.db_tools import save_recommendation
+
+logger = logging.getLogger(__name__)
+
+# Configure Gemini
+if GEMINI_API_KEY:
+    genai.configure(api_key=GEMINI_API_KEY)
+
+def _generate_reasoning_sync(ticker: str, recommendation: str, technical_signal: float, sentiment_signal: float, risk_passes: bool, news_summary: str, tech_details: dict) -> str:
+    if not GEMINI_API_KEY:
+        return f"{recommendation} recommendation based on technical and sentiment analysis."
+        
+    prompt = f"""You are an expert stock analyst. 
+Based on the following data for {ticker}, write a brief 2-3 sentence reasoning in Arabic explaining why the recommendation is {recommendation}.
+
+Technical Signal: {technical_signal} (scale -1 to 1)
+Sentiment Signal: {sentiment_signal} (scale -1 to 1)
+Risk Level acceptable: {risk_passes}
+News Summary: {news_summary}
+Key Technical Indicators: {tech_details}
+
+Return ONLY the Arabic text. No markdown, no introductions.
+"""
+    try:
+        model = genai.GenerativeModel("gemini-2.5-flash")
+        response = model.generate_content(prompt)
+        return response.text.strip()
+    except Exception as e:
+        logger.error(f"[{ticker}] Gemini reasoning generation failed: {e}")
+        return "تعذر إنشاء التبرير."
+
+async def supervisor_node(state: AgentState) -> dict:
+    """
+    Agent 5: Decision hub. Combines signals, determines recommendation, and generates reasoning.
+    """
+    ticker = state["ticker"]
+    logger.info(f"[{ticker}] Running Supervisor...")
+    
+    technical_signal = state.get("technical_signal", 0.0)
+    sentiment_signal = state.get("sentiment_signal", 0.0)
+    risk_assessment = state.get("risk_assessment", {"passes": True})
+    
+    risk_passes = risk_assessment.get("passes", True)
+    risk_score = 1.0 if risk_passes else -0.3
+    
+    # Risk guard intervention: If risk is HIGH (not passes), and confidence might be affected
+    # The requirement:
+    # LOW: volatility < 2% -> proceed normally
+    # MEDIUM: 2-5% -> reduce confidence by 20%
+    # HIGH: > 5% -> block BUY recommendations, only allow HOLD or SELL
+    
+    final_score = (
+        technical_signal * 0.55 +
+        sentiment_signal * 0.30 +
+        risk_score * 0.15
+    )
+    
+    if final_score >= 0.35:
+        recommendation = "BUY"
+    elif final_score <= -0.35:
+        recommendation = "SELL"
+    else:
+        recommendation = "HOLD"
+        
+    # Block BUY if risk is HIGH
+    if not risk_passes and recommendation == "BUY":
+        recommendation = "HOLD"
+        final_score = 0.0 # Neutralize
+        
+    # Confidence score 0-100
+    confidence = int(abs(final_score) * 100)
+    
+    # Reduce confidence if MEDIUM risk
+    if risk_assessment.get("level") == "MEDIUM":
+        confidence = int(confidence * 0.8)
+        
+    # Ensure confidence doesn't exceed 100
+    confidence = min(100, max(0, confidence))
+    
+    # Generate reasoning
+    news_summary = state.get("news_sentiment", {}).get("summary", "")
+    tech_details = state.get("indicators", {})
+    reasoning = await asyncio.to_thread(
+        _generate_reasoning_sync, ticker, recommendation, technical_signal, 
+        sentiment_signal, risk_passes, news_summary, tech_details
+    )
+    
+    # Save recommendation to DB
+    try:
+        await save_recommendation(
+            ticker=ticker,
+            recommendation=recommendation,
+            confidence=confidence,
+            final_score=final_score,
+            technical_signal=technical_signal,
+            sentiment_signal=sentiment_signal,
+            reasoning=reasoning
+        )
+    except Exception as e:
+        logger.error(f"[{ticker}] Failed to save recommendation to DB: {e}")
+    
+    return {
+        "final_score": final_score,
+        "recommendation": recommendation,
+        "confidence": confidence,
+        "reasoning": reasoning
+    }
