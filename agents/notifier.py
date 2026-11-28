@@ -17,7 +17,10 @@ async def notifier_node(state: AgentState) -> dict:
     
     # Formatting technical details
     indicators = state.get("indicators", {})
-    tech_details = f"RSI {indicators.get('RSI', 0):.1f} | MACD {indicators.get('MACD_signal', 'Neutral')} | {indicators.get('BB_signal', 'Neutral')}"
+    if isinstance(indicators, str):
+        tech_details = f"Technical data unavailable ({indicators})"
+    else:
+        tech_details = f"RSI {indicators.get('RSI', 0):.1f} | MACD {indicators.get('MACD_signal', 'Neutral')} | {indicators.get('BB_signal', 'Neutral')}"
     
     sentiment_score = state.get("sentiment_signal", 0.0)
     risk_level = state.get("risk_assessment", {}).get("level", "UNKNOWN")
@@ -31,7 +34,9 @@ async def notifier_node(state: AgentState) -> dict:
         technical_details=tech_details,
         sentiment_score=sentiment_score,
         risk_level=risk_level,
-        reasoning=reasoning
+        reasoning=reasoning,
+        fair_value=state.get("fair_value", {})
     )
     
     return {"notification_sent": sent}
+

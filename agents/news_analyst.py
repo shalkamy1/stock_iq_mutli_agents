@@ -32,7 +32,7 @@ Headlines:
 """
 
     try:
-        model = genai.GenerativeModel("gemini-2.5-flash") # Using gemini-2.5-flash as requested by user prompt 'flash'
+        model = genai.GenerativeModel("gemini-3.5-flash")
         response = model.generate_content(prompt)
         text = response.text.strip()
         
