@@ -35,6 +35,16 @@ def _init_db_sync():
     )
     ''')
     
+    # Migration: add fair_value_signal & fair_value_consensus if not existing
+    try:
+        cursor.execute("ALTER TABLE recommendations ADD COLUMN fair_value_signal REAL DEFAULT 0.0")
+    except sqlite3.OperationalError:
+        pass
+    try:
+        cursor.execute("ALTER TABLE recommendations ADD COLUMN fair_value_consensus REAL")
+    except sqlite3.OperationalError:
+        pass
+    
     conn.commit()
     conn.close()
     logger.info(f"Database {DB_NAME} initialized.")
@@ -59,25 +69,33 @@ async def save_price_snapshot(ticker: str, open_p: float, high: float, low: floa
 
 def _save_recommendation_sync(
     ticker: str, recommendation: str, confidence: int, final_score: float,
-    technical_signal: float, sentiment_signal: float, reasoning: str
+    technical_signal: float, sentiment_signal: float, reasoning: str,
+    fair_value_signal: float = 0.0, fair_value_consensus: float | None = None
 ):
     conn = sqlite3.connect(DB_NAME)
     cursor = conn.cursor()
     cursor.execute('''
         INSERT INTO recommendations (
             ticker, recommendation, confidence, final_score, 
-            technical_signal, sentiment_signal, reasoning
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-    ''', (ticker, recommendation, confidence, final_score, technical_signal, sentiment_signal, reasoning))
+            technical_signal, sentiment_signal, reasoning,
+            fair_value_signal, fair_value_consensus
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (
+        ticker, recommendation, confidence, final_score, 
+        technical_signal, sentiment_signal, reasoning,
+        fair_value_signal, fair_value_consensus
+    ))
     conn.commit()
     conn.close()
 
 async def save_recommendation(
     ticker: str, recommendation: str, confidence: int, final_score: float,
-    technical_signal: float, sentiment_signal: float, reasoning: str
+    technical_signal: float, sentiment_signal: float, reasoning: str,
+    fair_value_signal: float = 0.0, fair_value_consensus: float | None = None
 ):
     """Asynchronously save a recommendation."""
     await asyncio.to_thread(
         _save_recommendation_sync, ticker, recommendation, confidence, 
-        final_score, technical_signal, sentiment_signal, reasoning
+        final_score, technical_signal, sentiment_signal, reasoning,
+        fair_value_signal, fair_value_consensus
     )

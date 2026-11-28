@@ -41,6 +41,7 @@ An automated stock monitoring system built with Python, LangGraph, yfinance, and
 3. **Configure Environment Variables:**
    Copy `.env.example` to `.env` and fill in your keys:
    ```bash
+- Open Telegram and search for `@BotFath
    cp .env.example .env
    ```
 
@@ -51,8 +52,7 @@ An automated stock monitoring system built with Python, LangGraph, yfinance, and
 
 ## Getting API Keys
 
-### 1. Telegram Bot Token & Chat ID
-- Open Telegram and search for `@BotFather`.
+### 1. Telegram Bot Token & Chat IDer`.
 - Send `/newbot` and follow the steps to create a bot.
 - Copy the **HTTP API Token** and paste it as `TELEGRAM_BOT_TOKEN` in `.env`.
 - To get your Chat ID, send a message to your new bot, then visit:
